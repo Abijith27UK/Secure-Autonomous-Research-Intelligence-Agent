@@ -54,6 +54,7 @@ type ResearchResponse = {
 };
 
 const defaultTopic = "RAG";
+const apiBaseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
 export function ResearchDashboard() {
   const [topic, setTopic] = useState(defaultTopic);
@@ -71,7 +72,7 @@ export function ResearchDashboard() {
     setError(null);
 
     try {
-      const response = await fetch("http://localhost:8000/api/research", {
+      const response = await fetch(`${apiBaseUrl}/api/research`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ topic, max_results: 8 }),

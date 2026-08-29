@@ -1,24 +1,36 @@
 from __future__ import annotations
 
 import math
+import logging
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
-import arxiv
-import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+from app.config import settings
 from app.schemas import ClusterSummary, LandscapeLink, LandscapeNode, PaperItem, ResearchResponse
+from app.services.rankers import EmbeddingRanker, PaperRanker, RankerUnavailableError, SentenceTransformerEmbedder, TfidfRanker
+from app.services.retrievers import ArxivRetriever, PaperCandidate, PaperRetriever
+
+
+logger = logging.getLogger(__name__)
 
 
 class ResearchPipeline:
-    def __init__(self) -> None:
-        self.client = arxiv.Client()
+    def __init__(
+        self,
+        retriever: PaperRetriever | None = None,
+        ranker: PaperRanker | None = None,
+        fallback_ranker: PaperRanker | None = None,
+    ) -> None:
+        self.retriever = retriever or ArxivRetriever()
+        self.ranker = ranker or self._ranker_from_settings()
+        self.fallback_ranker = fallback_ranker or TfidfRanker()
 
     def run(self, topic: str, max_results: int = 8) -> ResearchResponse:
-        papers = self._fetch_papers(topic, max_results=max_results)
+        papers = self._deduplicate_papers(self._fetch_papers(topic, max_results=max_results))
         ranked = self._rerank_by_similarity(papers, topic)
         extracted = self._extract_sections(ranked)
         clusters = self._cluster_papers(extracted)
@@ -34,46 +46,38 @@ class ResearchPipeline:
             landscape=landscape,
         )
 
-    def _fetch_papers(self, topic: str, max_results: int) -> list[dict[str, Any]]:
-        search = arxiv.Search(
-            query=topic,
-            max_results=max_results,
-            sort_by=arxiv.SortCriterion.Relevance,
-            sort_order=arxiv.SortOrder.Descending,
-        )
-        results = list(self.client.results(search))
+    def _fetch_papers(self, topic: str, max_results: int) -> list[PaperCandidate]:
+        return self.retriever.retrieve(topic, max_results)
 
-        if not results:
-            return []
+    def _rerank_by_similarity(self, papers: list[PaperCandidate], topic: str) -> list[PaperCandidate]:
+        try:
+            return self.ranker.rank(topic, papers)
+        except RankerUnavailableError as exc:
+            if self.ranker is self.fallback_ranker:
+                raise
+            logger.warning("Configured ranker unavailable; using TF-IDF fallback: %s", exc)
+            return self.fallback_ranker.rank(topic, papers)
 
-        items: list[dict[str, Any]] = []
-        for result in results:
-            items.append(
-                {
-                    "id": result.entry_id.split("abs/")[-1],
-                    "title": result.title,
-                    "authors": [author.name for author in result.authors],
-                    "published": result.published.strftime("%Y-%m-%d"),
-                    "url": result.entry_id,
-                    "abstract": result.summary.strip(),
-                }
-            )
-        return items
+    @staticmethod
+    def _deduplicate_papers(papers: list[PaperCandidate]) -> list[PaperCandidate]:
+        unique: list[PaperCandidate] = []
+        seen: set[str] = set()
+        for paper in papers:
+            arxiv_id = str(paper.get("id", "")).strip()
+            title = " ".join(str(paper.get("title", "")).casefold().split())
+            identity = f"id:{arxiv_id.casefold()}" if arxiv_id else f"title:{title}"
+            if identity not in seen:
+                seen.add(identity)
+                unique.append(paper)
+        return unique
 
-    def _rerank_by_similarity(self, papers: list[dict[str, Any]], topic: str) -> list[dict[str, Any]]:
-        if not papers:
-            return []
-
-        texts = [f"{paper['title']} {paper['abstract']}" for paper in papers]
-        query = topic
-        vectorizer = TfidfVectorizer(stop_words="english")
-        matrix = vectorizer.fit_transform([query, *texts])
-        similarities = cosine_similarity(matrix[0:1], matrix[1:])[0]
-
-        for i, paper in enumerate(papers):
-            paper["score"] = float(similarities[i])
-
-        return sorted(papers, key=lambda item: item["score"], reverse=True)
+    @staticmethod
+    def _ranker_from_settings() -> PaperRanker:
+        if settings.research_ranker.casefold() == "embedding":
+            return EmbeddingRanker(SentenceTransformerEmbedder(settings.embedding_model))
+        if settings.research_ranker.casefold() != "tfidf":
+            logger.warning("Unknown RESEARCH_RANKER '%s'; using TF-IDF.", settings.research_ranker)
+        return TfidfRanker()
 
     def _extract_sections(self, papers: list[dict[str, Any]]) -> list[PaperItem]:
         extracted: list[PaperItem] = []

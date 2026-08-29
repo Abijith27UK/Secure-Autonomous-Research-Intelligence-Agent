@@ -1,0 +1,26 @@
+[
+  {
+    "id": "rag-001",
+    "title": "Retrieval-Augmented Generation for Reliable Question Answering",
+    "authors": ["Ada Researcher"],
+    "published": "2025-01-01",
+    "url": "https://arxiv.org/abs/rag-001",
+    "abstract": "Problem: retrieval systems miss evidence. Method: retrieval augmented generation uses document retrieval and grounded generation. Results: retrieval accuracy improves. Contribution: a retrieval benchmark."
+  },
+  {
+    "id": "rag-002",
+    "title": "Document Retrieval for Grounded Language Generation",
+    "authors": ["Ben Scientist"],
+    "published": "2025-01-02",
+    "url": "https://arxiv.org/abs/rag-002",
+    "abstract": "Problem: retrieval systems miss relevant evidence. Method: retrieval augmented generation uses document retrieval and grounded generation. Results: retrieval quality improves. Contribution: a retrieval evaluation."
+  },
+  {
+    "id": "quantum-001",
+    "title": "Quantum Error Correction with Stabilizer Codes",
+    "authors": ["Casey Physicist"],
+    "published": "2025-01-03",
+    "url": "https://arxiv.org/abs/quantum-001",
+    "abstract": "This work studies stabilizer codes for mitigating noise in quantum processors."
+  }
+]
